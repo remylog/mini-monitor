@@ -16,9 +16,18 @@ Apple らしいグラフィカルなデザインで確認できます。SwiftUI 
 - macOS 14 以降
 - ビルドには Xcode(Swift 5.9 以降)が必要
 
+## ダウンロード
+[Releases](../../releases) から `MiniMonitor-*-macOS.zip` をダウンロードして展開し、`Mini Monitor.app` を `/Applications` に移動してください(Apple Silicon / Intel 両対応)。
+
+> 署名・公証していないアプリのため、初回は Finder で右クリック →「開く」で起動してください。
+> 「壊れている」と表示される場合は、ターミナルで次を実行します。
+> ```bash
+> xattr -dr com.apple.quarantine "/Applications/Mini Monitor.app"
+> ```
+
 ## ビルドと実行
 ```bash
-./build.sh
+./build.sh            # UNIVERSAL=1 ./build.sh で Intel 両対応
 open "build/Mini Monitor.app"
 ```
 

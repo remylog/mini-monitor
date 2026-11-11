@@ -29,11 +29,12 @@ struct ContentView: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 38)
+                    .padding(.top, 40)
                     .padding(.bottom, 18)
                     .frame(width: geo.size.width)
                 }
             }
+            .ignoresSafeArea(.container, edges: .top)
         }
     }
 

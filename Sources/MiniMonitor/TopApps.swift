@@ -11,11 +11,34 @@ struct AppUsage: Identifiable {
 }
 
 enum ProcessSampler {
-    /// Runs `ps`, groups processes by app bundle (helpers are merged into their app).
+    private typealias ResponsibleFn = @convention(c) (pid_t) -> pid_t
+
+    /// macOS が各プロセスに対して「責任を持つアプリ」を返す関数(Activity Monitor と同じ仕組み)。
+    /// WebKit.WebContent のような XPC ヘルパーを Safari などの親アプリに紐づけられる。
+    private static let responsibleFn: ResponsibleFn? = {
+        guard let h = dlopen(nil, RTLD_NOW),
+              let sym = dlsym(h, "responsibility_get_pid_responsible_for_pid") else { return nil }
+        return unsafeBitCast(sym, to: ResponsibleFn.self)
+    }()
+
+    /// Activity Monitor と同じ「メモリ」(phys_footprint)。取得できなければ nil。
+    private static func footprint(of pid: pid_t) -> UInt64? {
+        var ri = rusage_info_v4()
+        let r = withUnsafeMutablePointer(to: &ri) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(pid, RUSAGE_INFO_V4, $0)
+            }
+        }
+        return r == 0 ? ri.ri_phys_footprint : nil
+    }
+
+    private struct Proc { let pid: pid_t; let cpu: Double; let rssKB: UInt64; let path: String }
+
+    /// `ps` でプロセス一覧を取り、責任アプリ単位にまとめる
     static func sample() -> [AppUsage] {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/ps")
-        p.arguments = ["-axo", "pcpu=,rss=,comm="]
+        p.arguments = ["-axo", "pid=,pcpu=,rss=,comm="]
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
@@ -24,17 +47,34 @@ enum ProcessSampler {
         p.waitUntilExit()
         guard let text = String(data: data, encoding: .utf8) else { return [] }
 
-        var groups: [String: AppUsage] = [:]
+        var procs: [Proc] = []
+        var pathByPid: [pid_t: String] = [:]
         for line in text.split(separator: "\n") {
-            let parts = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
-            guard parts.count == 3, let cpu = Double(parts[0]), let rssKB = UInt64(parts[1]) else { continue }
-            let path = String(parts[2])
-            let (name, bundle) = appName(from: path)
+            let parts = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true)
+            guard parts.count == 4, let pid = pid_t(parts[0]), let cpu = Double(parts[1]),
+                  let rss = UInt64(parts[2]) else { continue }
+            let path = String(parts[3])
+            procs.append(Proc(pid: pid, cpu: cpu, rssKB: rss, path: path))
+            pathByPid[pid] = path
+        }
+
+        var groups: [String: AppUsage] = [:]
+        for proc in procs {
+            // 責任を持つ親アプリがあれば、その名前でまとめる
+            var ownerPath = proc.path
+            if let fn = responsibleFn {
+                let owner = fn(proc.pid)
+                if owner > 1, owner != proc.pid, let op = pathByPid[owner], op.contains(".app/") {
+                    ownerPath = op
+                }
+            }
+            let (name, bundle) = appName(from: ownerPath)
+            let mem = footprint(of: proc.pid) ?? proc.rssKB * 1024
             if var g = groups[name] {
-                g.cpu += cpu; g.memory += rssKB * 1024
+                g.cpu += proc.cpu; g.memory += mem
                 groups[name] = g
             } else {
-                groups[name] = AppUsage(name: name, path: bundle, cpu: cpu, memory: rssKB * 1024)
+                groups[name] = AppUsage(name: name, path: bundle, cpu: proc.cpu, memory: mem)
             }
         }
         return Array(groups.values)

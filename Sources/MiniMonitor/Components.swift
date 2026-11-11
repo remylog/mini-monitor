@@ -142,17 +142,21 @@ struct DualChart: View {
 struct CoreBars: View {
     let cores: [Double]
     let tint: Color
+    private let barHeight: CGFloat = 44
+    private let radius: CGFloat = 5
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 3) {
+        HStack(alignment: .bottom, spacing: 4) {
             ForEach(Array(cores.enumerated()), id: \.offset) { _, v in
+                let h = max(3, barHeight * min(100, max(0, v)) / 100)
                 ZStack(alignment: .bottom) {
-                    Capsule().fill(tint.opacity(0.14))
-                    Capsule()
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .fill(tint.opacity(0.14))
+                    RoundedRectangle(cornerRadius: min(radius, h / 2), style: .continuous)
                         .fill(LinearGradient(colors: [tint, tint.opacity(0.65)], startPoint: .top, endPoint: .bottom))
-                        .frame(height: max(4, 38 * v / 100))
+                        .frame(height: h)
                 }
-                .frame(height: 38)
+                .frame(height: barHeight)
             }
         }
     }
